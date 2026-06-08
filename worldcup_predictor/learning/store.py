@@ -247,3 +247,26 @@ class PredictionStore:
 
     def all_corrections(self) -> Dict[str, Dict]:
         return dict(self.data["corrections"])
+
+    # -- export / import (survive ephemeral cloud storage) ----------------
+    def export_str(self) -> str:
+        """Serialise the whole learning history to a JSON string."""
+        return json.dumps(self.data, indent=2, ensure_ascii=False)
+
+    def import_str(self, text: str) -> None:
+        """Replace the store from a previously exported JSON string."""
+        data = json.loads(text)
+        if not isinstance(data, dict):
+            raise ValueError("Invalid store file (expected a JSON object).")
+        self.data = data
+        self._load_defaults()
+        self._calibrator = None
+        self._save()
+
+    def _load_defaults(self) -> None:
+        self.data.setdefault("predictions", {})
+        self.data.setdefault("evaluations", [])
+        self.data.setdefault("corrections", {})
+        self.data.setdefault("model_performance", {})
+        self.data.setdefault("calibration_data", [])
+        self.data.setdefault("tuned_weights", None)

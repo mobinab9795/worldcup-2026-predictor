@@ -418,6 +418,35 @@ def cmd_scorer_backtest(provider, _store, _args):
     return 0
 
 
+def cmd_update(provider, store, _args):
+    """Auto-evaluate stored predictions whose fixtures are now completed."""
+    from worldcup_predictor.learning import auto_evaluate
+    summary = auto_evaluate(provider, store)
+    print("=" * 64)
+    print("AUTO-UPDATE FROM LATEST RESULTS")
+    print("-" * 64)
+    if summary["n_evaluated"] == 0:
+        print(f"No predicted fixtures have new results yet "
+              f"({summary['n_pending']} pending, {summary['n_errors']} errors).")
+        print("Tip: refresh the dataset first, e.g.")
+        print("  curl -o datasets/results.csv https://raw.githubusercontent.com/"
+              "martj42/international_results/master/results.csv")
+        print("=" * 64)
+        return 0
+    print(f"Evaluated {summary['n_evaluated']} newly completed match(es) "
+          f"({summary['n_pending']} pending):")
+    for r in summary["evaluated"]:
+        print(f"  {r['match']:<34} {r['score']:<6} outcome={r['outcome_correct']} "
+              f"exact={r['exact_score_correct']} Brier={r['brier']:.2f}")
+    m = summary["metrics"]
+    print("-" * 64)
+    print(f"  Outcome accuracy {m['conservative_outcome_accuracy']*100:.0f}%  "
+          f"Brier {m['mean_brier']:.3f}  log-loss {m['mean_log_loss']:.3f}  "
+          f"(n={m['n']})")
+    print("=" * 64)
+    return 0
+
+
 def cmd_teams(provider, _store, _args):
     print("Teams available in the sample dataset:")
     for name in provider.list_teams():
@@ -442,6 +471,7 @@ def build_parser():
     sub.add_parser("scorer-backtest", help="Backtest goal-scorer predictions (CSV source)")
     sub.add_parser("calibrate", help="Fit probability calibration; show raw vs calibrated")
     sub.add_parser("tune", help="Optimise ensemble weights against log-loss")
+    sub.add_parser("update", help="Auto-evaluate stored predictions now completed (CSV)")
 
     pp = sub.add_parser("predict", help="Predict a match")
     pp.add_argument("team_a")
@@ -479,6 +509,7 @@ def main(argv=None) -> int:
         "scorer-backtest": cmd_scorer_backtest,
         "calibrate": cmd_calibrate,
         "tune": cmd_tune,
+        "update": cmd_update,
         "predict": cmd_predict,
         "result": cmd_result,
     }

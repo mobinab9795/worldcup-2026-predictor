@@ -158,6 +158,55 @@ under **Variables** if desired. URL looks like `https://<name>.up.railway.app`.
 
 ---
 
+## How the model learns after matches are played
+
+When a fixture you predicted is played, the dataset row flips from "no score"
+to a real result. The bot detects this and learns from it — in two ways.
+
+### Automatic (recommended)
+
+**Web app:** open the **✅ Results** tab → click **🔄 Refresh latest results**.
+It re-downloads `results.csv` + `goalscorers.csv`, finds every stored
+prediction whose fixture is now completed, evaluates it, and updates the
+learning + calibration store. It then shows the newly evaluated matches and
+the updated **accuracy, Brier, log-loss and calibration ECE**. Safe to click
+repeatedly (already-evaluated matches are skipped).
+
+**Command line:**
+```cmd
+:: refresh the dataset, then auto-evaluate every now-completed prediction
+curl -o datasets\results.csv      https://raw.githubusercontent.com/martj42/international_results/master/results.csv
+curl -o datasets\goalscorers.csv  https://raw.githubusercontent.com/martj42/international_results/master/goalscorers.csv
+py main.py --source csv update
+```
+
+> Only predictions you **stored** are auto-evaluated — i.e. ones made in the
+> **Predict** tab (or `py main.py --source csv predict … --fixture-id …`). The
+> downloadable Full report does not store predictions.
+
+### What "learning" actually does
+
+Each evaluated result updates two things:
+1. **Per-team corrections** — the model nudges each team's attack/defence
+   toward what actually happened (a low-rate EWMA), so future expected goals
+   improve.
+2. **Probability calibration** — once ≥10 results are recorded, a temperature
+   calibrator is fit on the raw vs actual outcomes and **applied** to future
+   predictions; `calibrate` shows raw vs calibrated ECE/Brier/log-loss.
+
+### Manual entry (still available)
+
+If you know a score the dataset hasn't published yet, the **✅ Results** tab's
+**✍️ Submit a result manually** section (or `py main.py result <id> <a> <b>
+--scorers "…"`) records it the same way.
+
+### Ephemeral cloud storage — keep your history
+
+On free hosting the learning store is **wiped when the app restarts**. To keep
+it: in the **✅ Results** tab use **⬇️ Export history (JSON)** to download it,
+and **⬆️ Import history** to restore it after a restart. Locally the store
+persists in `prediction_store.json`.
+
 ## Three headline capabilities
 
 1. **Suggested fixtures.** `py main.py` lists upcoming matches and lets you

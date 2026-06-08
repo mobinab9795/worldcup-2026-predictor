@@ -21,7 +21,8 @@ import os
 from typing import Dict, List, Optional, Tuple
 
 from .provider import (DataProvider, Team, Player, MatchResult, Fixture,
-                       HistoricalMatch, MatchOdds)
+                       HistoricalMatch, MatchOdds, FinalResult)
+from .errors import MatchNotFinishedError, APIError
 
 # Elo importance weighting by competition (bigger = counts more).
 _IMPORTANCE = {
@@ -121,6 +122,12 @@ class CSVHistoricalProvider(DataProvider):
         for r in self._completed:
             self._by_team.setdefault(r["home"], []).append(r)
             self._by_team.setdefault(r["away"], []).append(r)
+        # Look up a played result by (date, home, away) - used to auto-evaluate
+        # predictions once a previously-upcoming fixture becomes completed.
+        self._completed_by_key = {(r["date"], r["home"], r["away"]): r
+                                  for r in self._completed}
+        self._upcoming_keys = {(r["date"], r["home"], r["away"])
+                               for r in self._upcoming_rows}
 
     def _load_goalscorers(self, path: str) -> None:
         """Index real goal events by scoring team (own goals excluded) and by
@@ -233,6 +240,31 @@ class CSVHistoricalProvider(DataProvider):
         for team, scorer in self._match_scorers.get((date, home, away), []):
             out.setdefault(team, set()).add(scorer)
         return out
+
+    def get_result(self, fixture_id, team_a=None, team_b=None) -> FinalResult:
+        """Final score + scorers for a fixture that has been played.
+
+        `fixture_id` is the `{date}_{home}_{away}` id from upcoming_fixtures,
+        so the date is its first 10 chars. Raises MatchNotFinishedError when
+        the match hasn't been played yet (so the auto-updater can skip it).
+        """
+        date = fixture_id[:10] if len(fixture_id) >= 10 and fixture_id[4:5] == "-" else None
+        rec, flip = None, False
+        if date and team_a and team_b:
+            rec = self._completed_by_key.get((date, team_a, team_b))
+            if rec is None and self._completed_by_key.get((date, team_b, team_a)):
+                rec, flip = self._completed_by_key[(date, team_b, team_a)], True
+        if rec is None:
+            # Still scheduled (not played) -> not finished; else genuinely absent.
+            if date and ((date, team_a, team_b) in self._upcoming_keys
+                         or (date, team_b, team_a) in self._upcoming_keys):
+                raise MatchNotFinishedError("NS")
+            raise MatchNotFinishedError("not in dataset / not played")
+        hs, as_ = rec["hs"], rec["as"]
+        ga, gb = (as_, hs) if flip else (hs, as_)
+        sc_map = self.actual_scorers(rec["date"], rec["home"], rec["away"])
+        scorers = sorted({s for names in sc_map.values() for s in names})
+        return FinalResult(goals_a=ga, goals_b=gb, scorers=scorers, status="FT")
 
     def matches_with_scorers(self, limit: Optional[int] = None) -> List[Dict]:
         """Completed matches that have goal-scorer records (chronological)."""

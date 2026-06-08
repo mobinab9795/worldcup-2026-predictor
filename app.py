@@ -47,13 +47,9 @@ _DATA_FILES = {
 }
 
 
-@st.cache_resource(show_spinner="Fetching the football dataset (first run only)…")
-def ensure_datasets() -> bool:
-    """Download the free martj42 datasets if not already present.
-
-    Returns True on success. On the cloud the repo ships without the data
-    (gitignored), so we fetch it once per container into a writable dir.
-    """
+@st.cache_resource
+def _resolve_data_dir() -> str:
+    """Pick a writable data dir (repo datasets/ locally, temp on the cloud)."""
     target = _DATA_DIR
     try:
         os.makedirs(target, exist_ok=True)
@@ -62,16 +58,33 @@ def ensure_datasets() -> bool:
     except OSError:
         target = os.path.join(tempfile.gettempdir(), "wc2026_datasets")
         os.makedirs(target, exist_ok=True)
+    if os.path.abspath(target) != os.path.abspath(_DATA_DIR):
         os.environ["WORLDCUP_CSV"] = os.path.join(target, "results.csv")
+    return target
+
+
+def _download_datasets(force: bool) -> bool:
+    target = _resolve_data_dir()
     ok = True
     for name, url in _DATA_FILES.items():
         path = os.path.join(target, name)
-        if not os.path.exists(path):
+        if force or not os.path.exists(path):
             try:
                 urllib.request.urlretrieve(url, path)
             except Exception:
                 ok = False
     return ok
+
+
+@st.cache_resource(show_spinner="Fetching the football dataset (first run only)…")
+def ensure_datasets() -> bool:
+    """Download the free martj42 datasets once if not already present."""
+    return _download_datasets(force=False)
+
+
+def refresh_datasets() -> bool:
+    """Re-download the latest results.csv + goalscorers.csv (overwrite)."""
+    return _download_datasets(force=True)
 
 
 # --------------------------------------------------------------------------
@@ -315,9 +328,70 @@ with tab_fullreport:
             st.error(ui.friendly_error(e))
 
 
-# ---- Submit result -------------------------------------------------------
+# ---- Results: auto-update, manual entry, export/import -------------------
 with tab_result:
-    st.subheader("Submit an actual result & evaluate")
+    st.subheader("🔄 Auto-update from the latest results")
+    st.caption("Re-downloads the dataset, finds your stored predictions whose "
+               "fixtures are now completed, evaluates them, and updates the "
+               "learning + calibration store. Safe to run repeatedly.")
+    if source_label != "CSV":
+        st.info("Auto-update uses the **CSV** data source — select it in the sidebar.")
+    elif st.button("🔄 Refresh latest results", type="primary"):
+        with st.spinner("Downloading latest results & evaluating…"):
+            ok = refresh_datasets()
+            if not ok:
+                st.error("Could not download the latest data (network?). Try again.")
+            else:
+                from worldcup_predictor.learning import auto_evaluate
+                fresh_provider, _ = build_provider("csv")   # reads updated files
+                summary = auto_evaluate(fresh_provider, store)
+        if ok:
+            ev = summary["evaluated"]
+            if not ev:
+                st.info(f"No predicted fixtures have new results yet "
+                        f"({summary['n_pending']} still pending).")
+            else:
+                st.success(f"Evaluated {summary['n_evaluated']} newly completed "
+                           f"match(es). {summary['n_pending']} still pending.")
+                st.markdown("**Newly evaluated matches**")
+                st.dataframe(
+                    [{"match": r["match"], "score": r["score"],
+                      "outcome ✓": r["outcome_correct"],
+                      "exact ✓": r["exact_score_correct"],
+                      "scorer ✓": r["scorer_correct"], "Brier": round(r["brier"], 3)}
+                     for r in ev], hide_index=True)
+                m, cal = summary["metrics"], summary["calibration"]
+                if m.get("n"):
+                    c1, c2, c3 = st.columns(3)
+                    c1.metric("Matches evaluated", m["n"])
+                    c2.metric("Outcome accuracy",
+                              f"{m['conservative_outcome_accuracy']*100:.0f}%")
+                    c3.metric("Mean Brier", f"{m['mean_brier']:.3f}")
+                    c4, c5, c6 = st.columns(3)
+                    c4.metric("Mean log-loss", f"{m['mean_log_loss']:.3f}")
+                    if m.get("scorer_accuracy") is not None:
+                        c5.metric("Scorer hit rate", f"{m['scorer_accuracy']*100:.0f}%")
+                    if cal.get("n"):
+                        c6.metric("Calibrated ECE", f"{cal['calibrated']['ece']:.3f}")
+
+    st.divider()
+    st.subheader("💾 Learning history (export / import)")
+    st.caption("Free hosting is **ephemeral** — the learning/calibration history "
+               "resets when the app restarts. Export it to keep it, and re-import "
+               "it later to restore your accumulated learning.")
+    e1, e2 = st.columns(2)
+    e1.download_button("⬇️ Export history (JSON)", store.export_str(),
+                       file_name="wc2026_learning_history.json", mime="application/json")
+    up = e2.file_uploader("⬆️ Import history (JSON)", type="json")
+    if up is not None and st.button("Import this file"):
+        try:
+            store.import_str(up.getvalue().decode("utf-8"))
+            st.success("Imported. Your learning history is restored.")
+        except Exception as e:                   # noqa: BLE001
+            st.error(f"Import failed: {e}")
+
+    st.divider()
+    st.subheader("✍️ Submit a result manually")
     preds = store.data.get("predictions", {})
     if not preds:
         st.caption("No predictions stored yet — make one in the Predict tab first.")
