@@ -1,0 +1,8 @@
+# Deploying the web app (Streamlit Community Cloud / Render / Railway) only
+# needs Streamlit. The prediction engine, data layer, learning loop and report
+# generator use the Python standard library only (math, dataclasses, urllib,
+# json, csv) — nothing else to install.
+streamlit>=1.30
+
+# Dev/test only (not needed to run or deploy the app):
+#   pytest>=7.0     # run the test suite:  py -m pytest

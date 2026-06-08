@@ -1,0 +1,11 @@
+# Streamlit app configuration (used locally and on Streamlit Community Cloud).
+[theme]
+primaryColor = "#00A86B"
+base = "light"
+
+[server]
+headless = true
+# Cloud sets the port; this is only used for local headless runs.
+
+[browser]
+gatherUsageStats = false

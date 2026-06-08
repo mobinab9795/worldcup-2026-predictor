@@ -1,0 +1,21 @@
+# Runtime learning store (regenerated as predictions/results are recorded)
+prediction_store.json
+
+# API response cache (regenerated on demand)
+api_cache.json
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Large downloaded datasets (fetched at runtime on the cloud)
+datasets/
+
+# Streamlit real secrets (never commit; use the .example template)
+.streamlit/secrets.toml
+
+# Generated reports (regenerated on demand / downloadable in the app)
+reports/
